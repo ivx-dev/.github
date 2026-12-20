@@ -1,0 +1,39 @@
+name: IVX host checks
+on:
+  workflow_call:
+    inputs:
+      mode:
+        type: string
+        default: host
+        description: host, stress or image-plan
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Install host prerequisites
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-venv protobuf-compiler cmake ninja-build g++ clang
+      - name: Execute the repository entry point
+        env:
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          case "$MODE" in host|stress|image-plan) ;; *) exit 2 ;; esac
+          mkdir -p reports
+          git rev-parse HEAD > reports/revision.txt
+          scripts/ci "$MODE" 2>&1 | tee reports/checks.log
+      - name: Keep build and test evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ivx-${{ inputs.mode }}-${{ github.run_attempt }}
+          path: reports/
+          retention-days: 7
+          if-no-files-found: warn
