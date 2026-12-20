@@ -5,7 +5,7 @@ on:
       mode:
         type: string
         default: host
-        description: host, stress or image-plan
+        description: host, sitl, stress or image-plan
 permissions:
   contents: read
 jobs:
@@ -25,7 +25,7 @@ jobs:
           MODE: ${{ inputs.mode }}
         run: |
           set -euo pipefail
-          case "$MODE" in host|stress|image-plan) ;; *) exit 2 ;; esac
+          case "$MODE" in host|sitl|stress|image-plan) ;; *) exit 2 ;; esac
           mkdir -p reports
           git rev-parse HEAD > reports/revision.txt
           scripts/ci "$MODE" 2>&1 | tee reports/checks.log
