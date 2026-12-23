@@ -20,6 +20,8 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends python3-venv protobuf-compiler cmake ninja-build g++ clang
+      - name: Load TIPC (without it the run fails, a test that needs it is never skipped)
+        run: sudo modprobe tipc
       - name: Execute the repository entry point
         env:
           MODE: ${{ inputs.mode }}
