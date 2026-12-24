@@ -8,6 +8,11 @@ on:
         description: host, sitl, stress or image-plan
 permissions:
   contents: read
+# A newer push ends the run of the older one. The group's name is not the caller's (github.workflow is the caller's
+# here): a caller with the same group would end its own run.
+concurrency:
+  group: ivx-host-checks-${{ github.workflow }}-${{ inputs.mode }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   verify:
     runs-on: ubuntu-24.04
