@@ -6,6 +6,10 @@ on:
         type: string
         default: host
         description: host, sitl, stress or image-plan
+      cache:
+        type: boolean
+        default: false
+        description: keep Bazel's disk cache between runs; the entry point finds it in IVX_BAZEL_DISK_CACHE
 permissions:
   contents: read
 # On main a run that has begun ends, and of those that wait the newest stays; elsewhere a newer push ends the older
@@ -17,7 +21,7 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30  # ivx-hmi builds all anew, 16 to 18 minutes on a good runner
+    timeout-minutes: 30  # ivx-hmi without its cache: 16 to 18 minutes on a good runner
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -28,15 +32,39 @@ jobs:
           sudo apt-get install -y --no-install-recommends python3-venv protobuf-compiler cmake ninja-build g++ clang
       - name: Load TIPC (without it the run fails, a test that needs it is never skipped)
         run: sudo modprobe tipc
+      # An entry is never changed: each run on main keeps its own, and the newest is brought back. Bazel looks an action up
+      # by its inputs, so an older entry costs time and gives no wrong result.
+      - name: Bring back what the last run built
+        if: inputs.cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/bazel-disk
+          key: bazel-${{ inputs.mode }}-${{ hashFiles('.bazelversion', 'MODULE.bazel.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            bazel-${{ inputs.mode }}-${{ hashFiles('.bazelversion', 'MODULE.bazel.lock') }}-
+            bazel-${{ inputs.mode }}-
       - name: Execute the repository entry point
         env:
           MODE: ${{ inputs.mode }}
+          IVX_BAZEL_DISK_CACHE: ${{ inputs.cache && format('{0}/bazel-disk', runner.temp) || '' }}
         run: |
           set -euo pipefail
           case "$MODE" in host|sitl|stress|image-plan) ;; *) exit 2 ;; esac
           mkdir -p reports
           git rev-parse HEAD > reports/revision.txt
+          if [ -n "$IVX_BAZEL_DISK_CACHE" ]; then mkdir -p "$IVX_BAZEL_DISK_CACHE"; touch "$RUNNER_TEMP/began"; fi
           scripts/ci "$MODE" 2>&1 | tee reports/checks.log
+          # Bazel touches what it uses: after a whole run the rest belongs to older sources.
+          if [ -n "$IVX_BAZEL_DISK_CACHE" ]; then
+            find "$IVX_BAZEL_DISK_CACHE" -type f ! -newer "$RUNNER_TEMP/began" -delete
+            du -sh "$IVX_BAZEL_DISK_CACHE"
+          fi
+      - name: Keep what this run built
+        if: always() && inputs.cache && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/bazel-disk
+          key: bazel-${{ inputs.mode }}-${{ hashFiles('.bazelversion', 'MODULE.bazel.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Keep build and test evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
